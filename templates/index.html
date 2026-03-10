@@ -1,0 +1,630 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>AirSketch — Draw with Hand & Mouse</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&display=swap');
+
+    :root {
+      --bg:     #03030a;
+      --panel:  #07070f;
+      --panel2: #0b0b16;
+      --border: rgba(255,255,255,0.06);
+      --accent: #00f5c4;
+      --pink:   #ff3cac;
+      --text:   #dde0f0;
+      --muted:  #44445a;
+    }
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body {
+      background:var(--bg); color:var(--text);
+      font-family:'Syne',sans-serif;
+      height:100vh; overflow:hidden;
+      display:flex; flex-direction:column;
+    }
+
+    /* ── HEADER ── */
+    header {
+      display:flex; align-items:center; justify-content:space-between;
+      padding:10px 22px; background:var(--panel);
+      border-bottom:1px solid var(--border);
+      flex-shrink:0; z-index:10;
+    }
+    .logo { font-size:1.25rem; font-weight:800; letter-spacing:-.5px; }
+    .logo span { color:var(--accent); }
+    .hdr-right { display:flex; align-items:center; gap:10px; }
+    .status-pill {
+      display:flex; align-items:center; gap:7px;
+      font-family:'Space Mono',monospace; font-size:.65rem;
+      background:rgba(0,245,196,.06); border:1px solid rgba(0,245,196,.18);
+      padding:5px 14px; border-radius:100px; color:var(--accent); transition:all .3s;
+    }
+    .status-pill.err { background:rgba(255,60,172,.06); border-color:rgba(255,60,172,.25); color:var(--pink); }
+    .sdot { width:6px; height:6px; border-radius:50%; background:var(--accent); animation:blink 1.4s infinite; }
+    .status-pill.err .sdot { background:var(--pink); animation:none; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
+    .hbtn {
+      font-family:'Space Mono',monospace; font-size:.62rem;
+      padding:6px 14px; border-radius:8px; border:1px solid var(--border);
+      background:transparent; color:var(--muted); cursor:pointer;
+      transition:all .2s; letter-spacing:.5px;
+    }
+    .hbtn:hover { border-color:var(--accent); color:var(--accent); }
+
+    /* ── CANVAS AREA ── */
+    .main { display:flex; flex:1; overflow:hidden; }
+    .cwrap { flex:1; position:relative; overflow:hidden; background:#020208; }
+    .cwrap::before {
+      content:''; position:absolute; inset:0;
+      background-image:
+        linear-gradient(rgba(255,255,255,.015) 1px, transparent 1px),
+        linear-gradient(90deg,rgba(255,255,255,.015) 1px,transparent 1px);
+      background-size:50px 50px; pointer-events:none; z-index:1;
+    }
+    #webcam {
+      position:absolute; inset:0; width:100%; height:100%;
+      object-fit:cover; transform:scaleX(-1);
+      opacity:.09; filter:saturate(0) brightness(1.5); z-index:2;
+    }
+    #drawCanvas { position:absolute; inset:0; width:100%; height:100%; cursor:none; z-index:3; }
+
+    /* ── CUSTOM CURSOR ── */
+    #cursor { position:absolute; pointer-events:none; z-index:20; transform:translate(-50%,-50%); }
+    .c-ring {
+      width:30px; height:30px; border-radius:50%; border:2px solid var(--accent);
+      position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+      animation:crpulse .9s infinite;
+    }
+    .c-dot {
+      width:7px; height:7px; border-radius:50%; background:var(--accent);
+      position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+      box-shadow:0 0 8px var(--accent);
+    }
+    @keyframes crpulse {
+      0%,100%{transform:translate(-50%,-50%) scale(1);opacity:1}
+      50%{transform:translate(-50%,-50%) scale(1.35);opacity:.35}
+    }
+
+    /* ── COLOUR PALETTE ── */
+    #palette {
+      position:absolute; bottom:68px; left:50%; transform:translateX(-50%);
+      display:flex; align-items:center; gap:10px;
+      background:rgba(2,2,8,.94); border:1px solid var(--border);
+      border-radius:100px; padding:10px 22px; z-index:25;
+      backdrop-filter:blur(18px); box-shadow:0 8px 44px rgba(0,0,0,.8);
+      user-select:none;
+    }
+    .pal-label { font-family:'Space Mono',monospace; font-size:.5rem; color:var(--muted); letter-spacing:1.5px; }
+    .cdot {
+      width:32px; height:32px; border-radius:50%;
+      border:2.5px solid transparent; cursor:pointer;
+      transition:transform .2s, border-color .2s, box-shadow .2s;
+      flex-shrink:0; position:relative;
+    }
+    .cdot:hover { transform:scale(1.18); border-color:rgba(255,255,255,.45); }
+    .cdot.active {
+      border-color:#fff; transform:scale(1.25);
+      box-shadow:0 0 16px 4px currentColor;
+    }
+    /* dwell progress ring */
+    .cdot.dwell::after, .ebtn.dwell::after {
+      content:''; position:absolute; inset:-7px; border-radius:50%;
+      border:2.5px solid #fff; animation:dwellring .85s linear forwards;
+    }
+    @keyframes dwellring {
+      from{opacity:.6; transform:scale(.65)} to{opacity:1; transform:scale(1.08)}
+    }
+    .ebtn {
+      width:32px; height:32px; border-radius:50%;
+      background:rgba(255,255,255,.06); border:2px solid rgba(255,255,255,.14);
+      display:flex; align-items:center; justify-content:center;
+      font-size:.92rem; cursor:pointer; transition:all .2s;
+      flex-shrink:0; position:relative;
+    }
+    .ebtn:hover { border-color:var(--pink); transform:scale(1.15); }
+    .ebtn.active { border-color:var(--pink); box-shadow:0 0 16px var(--pink); transform:scale(1.2); background:rgba(255,60,172,.12); }
+    .sz-wrap { display:flex; align-items:center; gap:7px; margin-left:4px; }
+    .sz-wrap label { font-family:'Space Mono',monospace; font-size:.5rem; color:var(--muted); letter-spacing:1px; }
+    input[type=range].sz {
+      -webkit-appearance:none; width:68px; height:4px;
+      background:rgba(255,255,255,.09); border-radius:4px; outline:none; cursor:pointer;
+    }
+    input[type=range].sz::-webkit-slider-thumb {
+      -webkit-appearance:none; width:13px; height:13px; border-radius:50%;
+      background:var(--accent); border:2px solid var(--bg); box-shadow:0 0 6px var(--accent);
+    }
+
+    /* ── BOTTOM ACTION BAR ── */
+    #actions {
+      position:absolute; bottom:14px; left:50%; transform:translateX(-50%);
+      display:flex; gap:8px; z-index:24;
+    }
+    .abtn {
+      font-family:'Space Mono',monospace; font-size:.62rem; padding:7px 16px;
+      border-radius:100px; border:1px solid var(--border);
+      background:rgba(2,2,8,.9); color:var(--text); cursor:pointer;
+      backdrop-filter:blur(12px); transition:all .2s; letter-spacing:.5px;
+    }
+    .abtn:hover { border-color:var(--accent); color:var(--accent); }
+    .abtn.red:hover { border-color:var(--pink); color:var(--pink); }
+
+    /* ── HINT STRIP ── */
+    .hints {
+      position:absolute; top:10px; left:50%; transform:translateX(-50%);
+      display:flex; gap:8px; z-index:15; flex-wrap:wrap; justify-content:center;
+    }
+    .hchip {
+      font-family:'Space Mono',monospace; font-size:.56rem; color:var(--muted);
+      padding:4px 10px; border-radius:100px; background:rgba(2,2,8,.78); border:1px solid var(--border);
+    }
+
+    /* ── COLOUR FLASH ── */
+    #cflash {
+      position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+      font-family:'Syne',sans-serif; font-size:1rem; font-weight:700;
+      padding:10px 26px; border-radius:100px; pointer-events:none;
+      opacity:0; z-index:35; transition:opacity .3s;
+      background:rgba(2,2,8,.92); border:1px solid var(--border);
+    }
+
+    /* ── GALLERY PANEL ── */
+    .gpanel {
+      position:absolute; top:0; right:0; bottom:0; width:265px;
+      background:var(--panel2); border-left:1px solid var(--border);
+      display:flex; flex-direction:column;
+      transform:translateX(100%); transition:transform .3s; z-index:30;
+    }
+    .gpanel.open { transform:translateX(0); }
+    .ghead { padding:14px 16px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; }
+    .ghead h3 { font-size:.82rem; font-weight:700; }
+    .gcls { background:none; border:none; color:var(--muted); cursor:pointer; font-size:1.05rem; }
+    .ggrid { flex:1; overflow-y:auto; padding:10px; display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+    .gitem { border-radius:7px; border:1px solid var(--border); overflow:hidden; cursor:pointer; transition:border-color .2s; position:relative; aspect-ratio:4/3; background:rgba(255,255,255,.02); }
+    .gitem:hover { border-color:var(--accent); }
+    .gitem img { width:100%; height:100%; object-fit:cover; }
+    .gdel { position:absolute; top:4px; right:4px; background:rgba(255,60,172,.85); border:none; color:#fff; border-radius:4px; width:19px; height:19px; font-size:.55rem; cursor:pointer; display:none; align-items:center; justify-content:center; }
+    .gitem:hover .gdel { display:flex; }
+    .gempty { grid-column:1/-1; text-align:center; color:var(--muted); font-family:'Space Mono',monospace; font-size:.62rem; padding:28px 10px; }
+
+    /* ── SAVE MODAL ── */
+    .moverlay { position:fixed; inset:0; background:rgba(0,0,0,.78); z-index:50; display:flex; align-items:center; justify-content:center; backdrop-filter:blur(8px); opacity:0; pointer-events:none; transition:opacity .3s; }
+    .moverlay.open { opacity:1; pointer-events:all; }
+    .modal { background:var(--panel2); border:1px solid var(--border); border-radius:16px; padding:28px; width:300px; }
+    .modal h3 { font-size:.92rem; margin-bottom:16px; }
+    .modal input { width:100%; padding:10px 14px; background:rgba(255,255,255,.04); border:1px solid var(--border); border-radius:8px; color:var(--text); font-family:'Syne',sans-serif; font-size:.82rem; margin-bottom:14px; outline:none; }
+    .modal input:focus { border-color:var(--accent); }
+    .mbtns { display:flex; gap:10px; }
+    .mbtns button { flex:1; padding:10px; border-radius:8px; border:1px solid var(--border); background:transparent; color:var(--text); cursor:pointer; font-family:'Space Mono',monospace; font-size:.65rem; transition:all .2s; }
+    .mbtns .mprimary { background:rgba(0,245,196,.08); border-color:var(--accent); color:var(--accent); }
+    .mbtns .mprimary:hover { background:rgba(0,245,196,.16); }
+
+    /* ── SPLASH ── */
+    #splash { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; z-index:40; background:var(--bg); transition:opacity .5s; }
+    #splash.hidden { opacity:0; pointer-events:none; }
+    .sicon { font-size:3.8rem; animation:float 3s ease-in-out infinite; }
+    @keyframes float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-10px)} }
+    .stitle { font-size:2.2rem; font-weight:800; letter-spacing:-1px; }
+    .stitle span { color:var(--accent); }
+    .ssub { font-family:'Space Mono',monospace; font-size:.72rem; color:var(--muted); text-align:center; line-height:1.9; }
+    .glist { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
+    .gchip { display:flex; align-items:center; gap:7px; font-family:'Space Mono',monospace; font-size:.6rem; color:var(--muted); background:rgba(255,255,255,.03); border:1px solid var(--border); padding:6px 12px; border-radius:8px; }
+    .sbtn { padding:13px 38px; border-radius:100px; border:1px solid var(--accent); background:rgba(0,245,196,.07); color:var(--accent); font-family:'Space Mono',monospace; font-size:.78rem; cursor:pointer; letter-spacing:1px; transition:all .3s; box-shadow:0 0 28px rgba(0,245,196,.1); }
+    .sbtn:hover { background:rgba(0,245,196,.15); transform:scale(1.04); }
+    .lring { width:42px; height:42px; border-radius:50%; border:3px solid var(--border); border-top-color:var(--accent); animation:spin .8s linear infinite; display:none; }
+    @keyframes spin { to{transform:rotate(360deg)} }
+
+    /* ── TOAST ── */
+    #toast { position:fixed; bottom:58px; left:50%; transform:translateX(-50%) translateY(18px); background:rgba(0,245,196,.08); border:1px solid rgba(0,245,196,.25); color:var(--accent); padding:8px 20px; border-radius:100px; font-family:'Space Mono',monospace; font-size:.65rem; opacity:0; transition:all .3s; pointer-events:none; z-index:999; white-space:nowrap; }
+    #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+    #toast.terr { background:rgba(255,60,172,.08); border-color:rgba(255,60,172,.25); color:var(--pink); }
+
+    ::-webkit-scrollbar{width:4px;} ::-webkit-scrollbar-track{background:var(--panel);} ::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+  </style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">Air<span>Sketch</span> ✦</div>
+  <div class="hdr-right">
+    <button class="hbtn" onclick="toggleGallery()">🖼 Gallery</button>
+    <div class="status-pill" id="statusPill">
+      <div class="sdot"></div>
+      <span id="statusTxt">READY</span>
+    </div>
+  </div>
+</header>
+
+<!-- MAIN -->
+<div class="main">
+  <div class="cwrap" id="cwrap">
+    <video id="webcam" autoplay playsinline muted></video>
+    <canvas id="drawCanvas"></canvas>
+
+    <!-- Custom cursor -->
+    <div id="cursor" style="opacity:0;left:0;top:0">
+      <div class="c-ring" id="cring"></div>
+      <div class="c-dot"  id="cdot"></div>
+    </div>
+
+    <!-- Hint strip -->
+    <div class="hints">
+      <div class="hchip">☝️ 1 finger = Draw</div>
+      <div class="hchip">✌️ 2 fingers = Pause</div>
+      <div class="hchip">🖐 Open hand = Erase</div>
+      <div class="hchip">👆 Hover colour 1s = Select</div>
+    </div>
+
+    <!-- COLOUR PALETTE -->
+    <div id="palette">
+      <span class="pal-label">COLOR</span>
+      <div class="cdot active" data-color="#00f5c4" style="background:#00f5c4" title="Cyan"></div>
+      <div class="cdot" data-color="#ff3cac"  style="background:#ff3cac"  title="Pink"></div>
+      <div class="cdot" data-color="#ffd700"  style="background:#ffd700"  title="Gold"></div>
+      <div class="cdot" data-color="#7c5cff"  style="background:#7c5cff"  title="Purple"></div>
+      <div class="cdot" data-color="#ff6b35"  style="background:#ff6b35"  title="Orange"></div>
+      <div class="cdot" data-color="#3af0ff"  style="background:#3af0ff"  title="Sky Blue"></div>
+      <div class="cdot" data-color="#00ff88"  style="background:#00ff88"  title="Green"></div>
+      <div class="cdot" data-color="#ff4444"  style="background:#ff4444"  title="Red"></div>
+      <div class="cdot" data-color="#ffffff"  style="background:#fff"     title="White"></div>
+      <div class="ebtn" id="eraseBtn" title="Eraser">🧹</div>
+      <div class="sz-wrap">
+        <label>SIZE</label>
+        <input type="range" class="sz" id="szSlider" min="2" max="40" value="6" oninput="strokeWidth=+this.value">
+      </div>
+    </div>
+
+    <!-- Action bar -->
+    <div id="actions">
+      <button class="abtn" onclick="openSaveModal()">☁️ Save</button>
+      <button class="abtn" onclick="downloadCanvas()">💾 PNG</button>
+      <button class="abtn red" onclick="clearCanvas()">🗑 Clear</button>
+      <button class="abtn" onclick="toggleCam()">📷 Camera</button>
+    </div>
+
+    <!-- Gallery panel -->
+    <div class="gpanel" id="gpanel">
+      <div class="ghead">
+        <h3>Saved Drawings</h3>
+        <button class="gcls" onclick="toggleGallery()">✕</button>
+      </div>
+      <div class="ggrid" id="ggrid">
+        <div class="gempty">Loading…</div>
+      </div>
+    </div>
+
+    <!-- Colour flash -->
+    <div id="cflash"></div>
+  </div>
+</div>
+
+<!-- SPLASH -->
+<div id="splash">
+  <div class="sicon">🖐️</div>
+  <div class="stitle">Air<span>Sketch</span></div>
+  <div class="ssub">
+    Hold your hand in front of the camera<br>
+    Draw in the air with your index finger!<br>
+    Hover your finger over a colour for 1 second to select it ✦
+  </div>
+  <div class="glist">
+    <div class="gchip">☝️ 1 finger → Draw</div>
+    <div class="gchip">✌️ 2 fingers → Pause</div>
+    <div class="gchip">🖐 Open hand → Erase</div>
+    <div class="gchip">🎨 Hover colour 1s → Select</div>
+  </div>
+  <div class="lring" id="lring"></div>
+  <button class="sbtn" id="startBtn" onclick="startApp()">▶ Start Camera</button>
+</div>
+
+<!-- SAVE MODAL -->
+<div class="moverlay" id="saveModal">
+  <div class="modal">
+    <h3>Save Drawing ☁️</h3>
+    <input type="text" id="dtitle" placeholder="Drawing name…" value="Untitled Sketch"/>
+    <div class="mbtns">
+      <button onclick="closeSaveModal()">Cancel</button>
+      <button class="mprimary" onclick="saveToServer()">Save ✦</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<!-- MediaPipe -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+<script>
+/* ═══════ STATE ═══════ */
+const API       = '/api';
+let drawColor   = '#00f5c4';
+let strokeWidth = 6;
+let tool        = 'draw';        // 'draw' | 'erase'
+let isDown      = false;         // pen currently pressed
+let lastX = null, lastY = null;
+let camVisible  = true;
+let sessionId   = null, strokeCount = 0, sessionStart = Date.now();
+
+// Dwell (hover to select colour)
+let dwellTarget = null, dwellTimer = null;
+const DWELL_MS  = 900;
+
+/* ═══════ CANVAS ═══════ */
+const canvas = document.getElementById('drawCanvas');
+const ctx    = canvas.getContext('2d');
+const cwrap  = document.getElementById('cwrap');
+
+function resizeCanvas() {
+  const tmp = canvas.toDataURL();
+  canvas.width = cwrap.clientWidth; canvas.height = cwrap.clientHeight;
+  const img = new Image(); img.onload = () => ctx.drawImage(img,0,0); img.src = tmp;
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+/* ═══════ CURSOR ═══════ */
+const curEl = document.getElementById('cursor');
+const cring = document.getElementById('cring');
+const cdot  = document.getElementById('cdot');
+function showCursor(x,y){ curEl.style.left=x+'px'; curEl.style.top=y+'px'; curEl.style.opacity='1'; }
+function hideCursor(){ curEl.style.opacity='0'; }
+function setCursorColor(c){ cring.style.borderColor=c; cdot.style.background=c; cdot.style.boxShadow=`0 0 10px ${c}`; }
+setCursorColor(drawColor);
+
+/* ═══════ TOOL / COLOUR SELECTION ═══════ */
+function selectColorBtn(btn) {
+  drawColor = btn.dataset.color;
+  tool = 'draw';
+  document.querySelectorAll('.cdot').forEach(b => b.classList.remove('active'));
+  document.getElementById('eraseBtn').classList.remove('active');
+  btn.classList.add('active');
+  setCursorColor(drawColor);
+}
+function selectEraser() {
+  tool = 'erase';
+  document.querySelectorAll('.cdot').forEach(b => b.classList.remove('active'));
+  document.getElementById('eraseBtn').classList.add('active');
+  setCursorColor('#ff3cac');
+}
+
+// Mouse click
+document.querySelectorAll('.cdot').forEach(btn => btn.addEventListener('click', () => selectColorBtn(btn)));
+document.getElementById('eraseBtn').addEventListener('click', selectEraser);
+
+// Mouse hover dwell (no click needed — just hover for DWELL_MS)
+document.querySelectorAll('.cdot,.ebtn').forEach(btn => {
+  btn.addEventListener('mouseenter', () => startDwell(btn));
+  btn.addEventListener('mouseleave', () => cancelDwell(btn));
+});
+
+/* ═══════ DWELL LOGIC (shared by mouse + hand) ═══════ */
+function startDwell(btn) {
+  if (btn === dwellTarget) return;
+  cancelDwell(dwellTarget);
+  dwellTarget = btn;
+  btn.classList.add('dwell');
+  dwellTimer = setTimeout(() => {
+    if (btn.id === 'eraseBtn') { selectEraser(); flashColor('🧹 Eraser','#ff3cac'); }
+    else { selectColorBtn(btn); flashColor('● '+(btn.title||'Color'), btn.dataset.color); }
+    btn.classList.remove('dwell');
+    dwellTarget = null;
+  }, DWELL_MS);
+}
+function cancelDwell(btn) {
+  if (!btn) return;
+  btn.classList.remove('dwell');
+  clearTimeout(dwellTimer); dwellTimer=null; dwellTarget=null;
+}
+function flashColor(label, color) {
+  const el = document.getElementById('cflash');
+  el.textContent=label; el.style.color=color; el.style.borderColor=color; el.style.opacity='1';
+  setTimeout(()=>el.style.opacity='0', 1100);
+  showToast(label+' selected!');
+}
+
+/* ═══════ DRAWING ENGINE ═══════ */
+// Single dot on pen-down
+function penDot(x,y) {
+  ctx.save();
+  if (tool==='erase') {
+    ctx.globalCompositeOperation='destination-out';
+    ctx.beginPath(); ctx.arc(x,y,strokeWidth*3,0,Math.PI*2);
+    ctx.fillStyle='rgba(0,0,0,1)'; ctx.fill();
+  } else {
+    ctx.globalCompositeOperation='source-over';
+    ctx.shadowColor=drawColor; ctx.shadowBlur=strokeWidth*1.5;
+    ctx.beginPath(); ctx.arc(x,y,strokeWidth/2,0,Math.PI*2);
+    ctx.fillStyle=drawColor; ctx.fill();
+  }
+  ctx.restore();
+}
+
+// Continuous stroke
+function penStroke(x1,y1,x2,y2) {
+  ctx.save();
+  ctx.lineCap='round'; ctx.lineJoin='round';
+  if (tool==='erase') {
+    ctx.globalCompositeOperation='destination-out';
+    ctx.lineWidth=strokeWidth*6; ctx.strokeStyle='rgba(0,0,0,1)'; ctx.shadowBlur=0;
+  } else {
+    ctx.globalCompositeOperation='source-over';
+    ctx.lineWidth=strokeWidth; ctx.strokeStyle=drawColor;
+    ctx.shadowColor=drawColor; ctx.shadowBlur=strokeWidth*1.4;
+  }
+  ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+  ctx.restore();
+  strokeCount++;
+}
+
+function penDown(x,y) { isDown=true; lastX=x; lastY=y; penDot(x,y); }
+function penMove(x,y) {
+  if (!isDown||lastX===null) return;
+  penStroke(lastX,lastY,x,y); lastX=x; lastY=y;
+}
+function penUp() { isDown=false; lastX=null; lastY=null; }
+
+/* ═══════ MOUSE EVENTS ═══════ */
+canvas.addEventListener('mouseenter', e => showCursor(e.offsetX,e.offsetY));
+canvas.addEventListener('mouseleave', ()=>{ hideCursor(); penUp(); });
+canvas.addEventListener('mousemove',  e =>{ showCursor(e.offsetX,e.offsetY); penMove(e.offsetX,e.offsetY); });
+canvas.addEventListener('mousedown',  e => penDown(e.offsetX,e.offsetY));
+canvas.addEventListener('mouseup',    ()=> penUp());
+
+/* ═══════ UTILITIES ═══════ */
+function clearCanvas(){ ctx.clearRect(0,0,canvas.width,canvas.height); showToast('Canvas cleared ✦'); }
+function downloadCanvas(){
+  const a=document.createElement('a'); a.download=`airsketch_${Date.now()}.png`;
+  a.href=canvas.toDataURL('image/png'); a.click(); showToast('PNG downloaded 💾');
+}
+function toggleCam(){
+  const v=document.getElementById('webcam'); camVisible=!camVisible;
+  v.style.opacity=camVisible?'.09':'0';
+}
+
+/* ═══════ MEDIAPIPE HAND TRACKING ═══════ */
+function countFingers(lm) {
+  let c=0;
+  [[8,6],[12,10],[16,14],[20,18]].forEach(([t,p])=>{ if(lm[t].y<lm[p].y) c++; });
+  if(lm[4].x<lm[3].x) c++;
+  return c;
+}
+function fingerPos(lm){
+  return { x:(1-lm[8].x)*canvas.width, y:lm[8].y*canvas.height };
+}
+function getPaletteElem(cx,cy){
+  const r=canvas.getBoundingClientRect();
+  const px=r.left+cx, py=r.top+cy;
+  for(const el of document.querySelectorAll('.cdot,.ebtn')){
+    const b=el.getBoundingClientRect();
+    if(px>=b.left&&px<=b.right&&py>=b.top&&py<=b.bottom) return el;
+  }
+  return null;
+}
+
+function onHandResults(results){
+  if(!results.multiHandLandmarks?.length){
+    hideCursor(); cancelDwell(dwellTarget); penUp();
+    setStatus('Looking for hand…'); return;
+  }
+  const lm=results.multiHandLandmarks[0];
+  const f=countFingers(lm);
+  const {x,y}=fingerPos(lm);
+  showCursor(x,y);
+
+  // Palette hover check — prioritised
+  const palElem=getPaletteElem(x,y);
+  if(palElem){ startDwell(palElem); penUp(); setStatus('COLOR SELECT 🎨'); return; }
+  cancelDwell(dwellTarget);
+
+  if(f>=5){
+    // Open hand → forced erase
+    setStatus('ERASE MODE 🖐');
+    const prev=tool; tool='erase';
+    if(!isDown) penDown(x,y); else penMove(x,y);
+    tool=prev;
+  } else if(f===1){
+    // Index only → draw
+    setStatus('DRAWING ✏️');
+    if(!isDown) penDown(x,y); else penMove(x,y);
+  } else if(f===2){
+    setStatus('PAUSE ✌️'); penUp();
+  } else {
+    setStatus(f+' FINGERS DETECTED'); penUp();
+  }
+}
+
+function setStatus(txt,err=false){
+  document.getElementById('statusTxt').textContent=txt;
+  document.getElementById('statusPill').className='status-pill'+(err?' err':'');
+}
+
+async function startApp(){
+  document.getElementById('startBtn').style.display='none';
+  document.getElementById('lring').style.display='block';
+  setStatus('LOADING CAMERA…');
+  try{
+    const hands=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
+    hands.setOptions({maxNumHands:1,modelComplexity:1,minDetectionConfidence:.72,minTrackingConfidence:.65});
+    hands.onResults(onHandResults);
+    const videoEl=document.getElementById('webcam');
+    const cam=new Camera(videoEl,{onFrame:async()=>{await hands.send({image:videoEl});},width:1280,height:720});
+    await cam.start();
+    await startSession();
+    setTimeout(()=>{
+      document.getElementById('splash').classList.add('hidden');
+      setStatus('TRACKING ACTIVE');
+      showToast('Bring your hand into view ✦');
+    },900);
+  }catch(e){
+    document.getElementById('lring').style.display='none';
+    document.getElementById('startBtn').style.display='block';
+    document.getElementById('startBtn').textContent='↺ Retry';
+    setStatus('CAMERA ERROR',true);
+    showToast('Allow camera permission and reload',true);
+    console.error(e);
+  }
+}
+
+/* ═══════ API ═══════ */
+async function startSession(){
+  try{
+    const r=await fetch(`${API}/sessions/start/`,{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':getCookie('csrftoken')},body:'{}'});
+    const d=await r.json(); sessionId=d.session?.session_id;
+  }catch(e){}
+}
+async function endSession(){
+  if(!sessionId) return;
+  const dur=Math.round((Date.now()-sessionStart)/1000);
+  try{ await fetch(`${API}/sessions/${sessionId}/end/`,{method:'PATCH',headers:{'Content-Type':'application/json','X-CSRFToken':getCookie('csrftoken')},body:JSON.stringify({status:'completed',strokes_count:strokeCount,duration_sec:dur})}); }catch(e){}
+}
+window.addEventListener('beforeunload',endSession);
+
+function openSaveModal(){ document.getElementById('saveModal').classList.add('open'); document.getElementById('dtitle').focus(); }
+function closeSaveModal(){ document.getElementById('saveModal').classList.remove('open'); }
+async function saveToServer(){
+  const title=document.getElementById('dtitle').value||'Untitled Sketch';
+  const imageData=canvas.toDataURL('image/png');
+  closeSaveModal(); showToast('Saving…');
+  try{
+    const r=await fetch(`${API}/drawings/save/`,{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':getCookie('csrftoken')},body:JSON.stringify({title,image_data:imageData,stroke_color:drawColor})});
+    const d=await r.json();
+    if(r.ok) showToast('Drawing saved ☁️ ✦'); else showToast(d.error||'Save failed',true);
+  }catch(e){showToast('Could not connect to server',true);}
+}
+
+let galleryOpen=false;
+function toggleGallery(){ galleryOpen=!galleryOpen; document.getElementById('gpanel').classList.toggle('open',galleryOpen); if(galleryOpen) loadGallery(); }
+async function loadGallery(){
+  const g=document.getElementById('ggrid'); g.innerHTML='<div class="gempty">Loading…</div>';
+  try{
+    const r=await fetch(`${API}/drawings/`); const d=await r.json();
+    if(!d.drawings.length){g.innerHTML='<div class="gempty">No drawings saved yet</div>';return;}
+    g.innerHTML='';
+    d.drawings.forEach(dw=>{
+      const el=document.createElement('div'); el.className='gitem';
+      el.innerHTML=dw.image_url?`<img src="${dw.image_url}" alt="${dw.title}" loading="lazy"/>`:`<div style="height:100%;display:flex;align-items:center;justify-content:center;font-size:1.4rem">🖼</div>`;
+      el.innerHTML+=`<button class="gdel" onclick="deleteDrawing('${dw.id}',event)">✕</button>`;
+      el.title=dw.title; g.appendChild(el);
+    });
+  }catch(e){g.innerHTML='<div class="gempty">Failed to load</div>';}
+}
+async function deleteDrawing(id,e){
+  e.stopPropagation(); if(!confirm('Delete this drawing?')) return;
+  try{await fetch(`${API}/drawings/${id}/`,{method:'DELETE',headers:{'X-CSRFToken':getCookie('csrftoken')}}); loadGallery(); showToast('Deleted');}
+  catch(e){showToast('Delete failed',true);}
+}
+
+function showToast(msg,isErr=false){
+  const t=document.getElementById('toast'); t.textContent=msg;
+  t.className='show'+(isErr?' terr':''); setTimeout(()=>t.className='',2700);
+}
+function getCookie(name){ const v=document.cookie.match('(^|;) ?'+name+'=([^;]*)(;|$)'); return v?v[2]:''; }
+document.getElementById('dtitle').addEventListener('keydown',e=>{if(e.key==='Enter')saveToServer();if(e.key==='Escape')closeSaveModal();});
+document.getElementById('saveModal').addEventListener('click',e=>{if(e.target===e.currentTarget)closeSaveModal();});
+</script>
+</body>
+</html>
